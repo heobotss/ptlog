@@ -917,7 +917,7 @@ function render(){
   const fn={home:vHome, member:vMember, session:vSession, summary:vSummary, search:vSearch,
     report:vReport, consult:vConsult, inbody:vInbody, peek:vPeek, logs:vLogs, schedule:vSchedule, admin:vAdmin, seed:vSeed, mkprog:vMkProg, pcheck:vPCheck, pimp:vPImp, pfinal:vPFinal,
     programs:vPrograms, progDetail:vProgDetail, progDay:vProgDay, progNew:vProgNew, library:vLibrary,
-    memberNew:vMemberNew, settings:vSettings, ideas:vIdeas, idea:vIdea, ideaKw:vIdeaKw, ideaDraft:vIdeaDraft, reviews:vReviews}[view.name]||vHome;
+    memberNew:vMemberNew, settings:vSettings, ideas:vIdeas, idea:vIdea, ideaKw:vIdeaKw, ideaDraft:vIdeaDraft, reviews:vReviews, chart:vChart}[view.name]||vHome;
   el.classList.toggle('wide', view.name==='pcheck');
   if(view.name==='programs'||view.name==='progDetail'||view.name==='progDay'||view.name==='progNew'){ const b=document.getElementById('nav-prog'); if(b) b.className='on'; }
   el.innerHTML=fn();
@@ -1481,6 +1481,7 @@ function vMember(){
     <div style="margin:-8px 0 8px"><span class="pill good">재등록 ${m.rereg||0}회</span> <span class="pill">누적 수업 ${totalCnt}회</span>${m.blogOk?` <span class="pill" style="cursor:pointer" onclick="openMemberEdit('${m.id}')">✍️ 블로그 가능</span>`:''}${nsCnt?` <span class="pill warn" style="cursor:pointer" onclick="openNoshow('${m.id}')">노쇼 ${nsCnt}회</span>`:''}</div>
     ${pairOf(m)?pairSwitchHtml(m):''}
     ${m.note?`<div class="muted" style="margin:0 0 12px">${esc(m.note)}</div>`:''}
+    ${chartCard(m)}
     ${pr?`<div class="card">
       <div class="row"><b>${esc(pr.p.name)}</b>${pr.lap>1?`<span class="pill good">${pr.lap}바퀴째</span>`:''}</div>
       <div class="muted">진행 <span class="num">${pr.done%pr.total}/${pr.total}</span>회 · 잔여 <span class="num">${pr.remaining}</span>회
@@ -2055,6 +2056,7 @@ function vMember2(m, pr, x){
     <div style="margin:-8px 0 8px"><span class="pill good">재등록 ${m.rereg||0}회</span> <span class="pill">누적 수업 ${x.totalCnt}회</span>${m.blogOk?` <span class="pill" style="cursor:pointer" onclick="go({name:'ideas', mid:'${m.id}'})">✍️ 블로그 가능 ›</span>`:''}${x.nsCnt?` <span class="pill warn" style="cursor:pointer" onclick="openNoshow('${m.id}')">노쇼 ${x.nsCnt}회</span>`:''}</div>
     ${pairOf(m)?pairSwitchHtml(m):''}
     ${m.note?`<div class="muted" style="margin:0 0 12px">${esc(m.note)}</div>`:''}
+    ${chartCard(m)}
     ${pr?`<div class="card">
       <div class="row"><b>${esc(pr.p.name)}</b>${pr.lap>1?`<span class="pill good">${pr.lap}바퀴째</span>`:''}</div>
       <div class="muted">진행 <span class="num">${pr.done%pr.total}/${pr.total}</span>회 · 잔여 <span class="num">${pr.remaining}</span>회
@@ -2089,6 +2091,77 @@ function vMember2(m, pr, x){
       ${pairOf(m)?`<button class="btn subtle" onclick="pairSplit('${m.id}')">👥 2대1 풀기</button>`
         :`<button class="btn subtle" onclick="openPairMerge('${m.id}')">👥 2대1로 합치기</button>`}</div>
     <button class="btn danger" onclick="delMember('${m.id}')">회원 삭제</button>`:''}`;
+}
+/* ───────── 회원 차트 (12-06 · 히트핏 김관우 선생님 요청, 대표님 확정) ─────────
+   운동 경험·목표·부상·생활 패턴·기타 = 정해진 칸 5개, 상담 정보는 한 칸을 계속 고치되 고친 날짜가 남는다.
+   「특이사항만 따로 보기」 = 차트 + 지금까지 수업 중에 적은 특이사항(통증 칩·운동 메모·컨디션·수업 메모)을 한 화면에.
+   선생님 기기·계정에만 있다 — 회원 페이지·블로그 글감 서버로는 보내지 않는다(m.chart 는 어디에도 실리지 않음) */
+const CHART_F=[
+  ['exp','🏋️ 운동 경험','구력 · 해 본 운동 · 다른 곳 PT 경험','예: 헬스 2년(혼자) · 필라테스 6개월 · PT는 처음'],
+  ['goal','🎯 목표','왜 왔는지 · 언제까지','예: 3월 결혼식 전 -5kg · 계단 오를 때 무릎 안 아프게'],
+  ['injury','🩹 부상·통증 이력','수술 · 디스크 · 지금 아픈 곳','예: 왼쪽 무릎 연골 수술(2023) · 오래 앉으면 허리 뻐근'],
+  ['life','🏠 생활 패턴','직업 · 앉아 있는 시간 · 수면 · 식사 · 음주','예: 사무직 하루 9시간 앉음 · 야식 주 3회 · 수면 5시간'],
+  ['etc','📌 기타 특이사항','성격 · 좋아하는 것 · 챙길 것','예: 칭찬에 힘 남 · 땀 많이 남 · 월말 야근 많음']];
+let _chartEdit=false;
+function chartOf(m){ return m.chart||{}; }
+function chartFilled(m){ const c=chartOf(m); return CHART_F.filter(f=>(c[f[0]]||'').trim()).length + ((c.consult||'').trim()?1:0); }
+function chartLater(m){   /* 수업 중에 적은 특이사항 — 오래된 수업까지 전부, 최근 것부터 */
+  const out=[];
+  db.logs.filter(l=>l.memberId===m.id && !l.seed).sort((a,b)=>(b.date||'').localeCompare(a.date||'')).forEach(l=>{
+    const rows=[];
+    if(l.cond) rows.push(`🩺 컨디션 — ${esc(l.cond)}`);
+    (l.entries||[]).forEach(e=>{ const iss=(e.issues||[]).map(issueSpan).join(', ');
+      if(iss||e.memo) rows.push(`${esc(exName(e.exId))} — ${[iss, esc(e.memo||'')].filter(Boolean).join(', ')}`); });
+    if((l.note||'').trim()) rows.push(`<span style="white-space:pre-line">🗒 ${esc(l.note.trim())}</span>`);
+    if(rows.length) out.push({date:l.date, rows});
+  });
+  return out;
+}
+function vChart(){
+  const m=db.members.find(x=>x.id===view.id); if(!m) return vHome();
+  const c=chartOf(m), later=chartLater(m), dates=(c.consultDates||[]);
+  const top=`<div class="top"><button class="back" onclick="_chartEdit=false; go({name:'member', id:'${m.id}'})">←</button><h1>회원 차트 <span class="muted" style="font-size:14px">${esc(m.name)}</span></h1>
+    ${_chartEdit?'<span></span>':`<button class="ichip" onclick="_chartEdit=true; render()">✏️ 고치기</button>`}</div>`;
+  if(_chartEdit) return top+`
+    <label class="fld"><span class="muted">⚠️ 한 줄 주의사항 <span style="font-size:12px">(회원 화면 맨 위에 늘 보임)</span></span><input type="text" id="ch-note" value="${esc(m.note||'')}" placeholder="예: 다이어트 · 허리 디스크 이력"></label>
+    ${CHART_F.map(f=>`<label class="fld"><span class="muted">${f[1]} <span style="font-size:12px">· ${f[2]}</span></span><textarea id="ch-${f[0]}" rows="2" placeholder="${esc(f[3])}">${esc(c[f[0]]||'')}</textarea></label>`).join('')}
+    <label class="fld"><span class="muted">💬 상담 정보 <span style="font-size:12px">· 첫 상담·재등록 상담 때 들은 말 — 고치면 그날 날짜가 남아요</span></span><textarea id="ch-consult" rows="4" placeholder="예: 예전 PT는 운동만 시켜서 그만둠 · 주 2회 저녁만 가능 · 가격보다 시간대가 중요">${esc(c.consult||'')}</textarea></label>
+    ${dates.length?`<div class="muted" style="font-size:12.5px; margin:-4px 0 12px">상담 정보 고친 날: ${dates.map(fullD).join(' · ')}</div>`:''}
+    <button class="btn" onclick="saveChart('${m.id}')">저장</button>
+    <button class="btn subtle" onclick="_chartEdit=false; render()">취소</button>`;
+  const rows=CHART_F.filter(f=>(c[f[0]]||'').trim()).map(f=>`<div style="margin-bottom:10px"><div class="muted" style="font-size:12.5px">${f[1]}</div><div style="white-space:pre-line">${esc(c[f[0]].trim())}</div></div>`).join('');
+  return top+`
+    ${m.note?`<div class="card" style="padding:10px 13px; border-color:var(--warn)"><span class="muted" style="font-size:12.5px">⚠️ 한 줄 주의사항</span><br>${esc(m.note)}</div>`:''}
+    ${rows||(c.consult||'').trim()?`<div class="card">${rows}
+      ${(c.consult||'').trim()?`<div><div class="muted" style="font-size:12.5px">💬 상담 정보</div><div style="white-space:pre-line">${esc(c.consult.trim())}</div>
+        ${dates.length?`<div class="muted" style="font-size:12px; margin-top:5px">고친 날: ${dates.map(fullD).join(' · ')}</div>`:''}</div>`:''}</div>`
+    :`<div class="card"><div class="muted">아직 비어 있어요. 운동 경험 · 목표 · 부상 · 생활 패턴 · 상담 정보를 적어 두면 여기서 한 번에 봅니다</div>
+      <button class="btn" style="margin:10px 0 0" onclick="_chartEdit=true; render()">✏️ 차트 적기</button></div>`}
+    <div class="seclabel">수업 중에 적은 특이사항 ${later.length?`<span class="muted" style="font-weight:400">· 수업 ${later.length}번</span>`:''}</div>
+    ${later.length? later.map(x=>`<div class="card" style="padding:9px 13px"><b class="num">${fullD(x.date)}</b><div style="font-size:13.5px; margin-top:3px">${x.rows.join('<br>')}</div></div>`).join('')
+      : '<div class="empty">아직 없어요. 수업 때 통증 칩 · 운동 메모 · 컨디션 · 수업 메모를 적으면 여기에 날짜순으로 모입니다</div>'}`;
+}
+function saveChart(memberId){
+  const m=db.members.find(x=>x.id===memberId); if(!m) return;
+  const c=Object.assign({}, m.chart||{}), val=id=>{ const el=document.getElementById(id); return el? el.value.trim() : ''; };
+  CHART_F.forEach(f=>{ const v=val('ch-'+f[0]); if(v) c[f[0]]=v; else delete c[f[0]]; });
+  const cs=val('ch-consult');
+  if(cs!==(c.consult||'')){   /* 상담 정보가 바뀐 날만 날짜를 남긴다(같은 날 여러 번 고쳐도 한 번) */
+    const d=c.consultDates? c.consultDates.slice() : []; const t=today();
+    if(d[d.length-1]!==t) d.push(t);
+    c.consultDates=d.slice(-30);
+    if(cs) c.consult=cs; else delete c.consult;
+  }
+  m.note=val('ch-note');
+  if(Object.keys(c).length) m.chart=c; else delete m.chart;
+  _chartEdit=false; save(); render(); toast('차트를 저장했습니다');
+}
+function chartCard(m){   /* 회원 화면에 붙는 입구 — 채운 칸 수와 첫 두 칸 미리 보기 */
+  const c=chartOf(m), n=chartFilled(m);
+  const pv=CHART_F.filter(f=>(c[f[0]]||'').trim()).slice(0,2).map(f=>{ const t=c[f[0]].trim().replace(/\s+/g,' '); return `${f[1].split(' ')[0]} ${esc(t.length>34?t.slice(0,34)+'…':t)}`; }).join('<br>');
+  return `<button class="card" style="display:block; width:100%; text-align:left; cursor:pointer; padding:10px 13px; font:inherit; color:inherit" onclick="_chartEdit=${n?'false':'true'}; go({name:'chart', id:'${m.id}'})">
+    <div class="row"><b>📋 회원 차트</b><span class="muted" style="font-size:12.5px">${n?`${n}칸 적음 · 특이사항 모아 보기 ›`:'운동 경험 · 상담 정보 적기 ›'}</span></div>
+    ${pv?`<div style="font-size:13px; margin-top:4px">${pv}</div>`:''}</button>`;
 }
 /* 2대1 수업 화면 — 운동 카드 하나에 사람별 칸 두 개. 기록은 회원마다 따로 저장된다 */
 function vPairSession(){
@@ -5468,7 +5541,7 @@ function vSettings(){
     <div class="card"><b>특이사항 색 규칙</b>
       <div class="muted" style="margin-top:4px"><span class="iss-bad">빨강 = 부정(통증·자세·약함)</span> ·
       <span class="iss-imp">파랑 = 좋아진 것</span> · <span class="iss-bal">초록 = 좌우 불균형</span></div></div>
-    <div class="card"><b>버전</b><div class="muted">수업일지 v2.21 — ⭐ 리뷰 답글 알림(우리 센터) · 📝 운동 메모 같이 보내기 · 📋 재등록 상담 한 장 · 숙제 「했어요」 · 🎉 기념 카드 · 📷 수업 사진 저장 · 회원 페이지 · 사진 카드 · 2대1 수업 · 기록 평생 무료 · AI 사진 판독은 체험 20장, 이후 멤버십</div></div>
+    <div class="card"><b>버전</b><div class="muted">수업일지 v2.22 — 📋 회원 차트(운동 경험·상담 정보·특이사항 모아 보기) · ⭐ 리뷰 답글 알림(우리 센터) · 📝 운동 메모 같이 보내기 · 📋 재등록 상담 한 장 · 숙제 「했어요」 · 🎉 기념 카드 · 📷 수업 사진 저장 · 회원 페이지 · 사진 카드 · 2대1 수업 · 기록 평생 무료 · AI 사진 판독은 체험 20장, 이후 멤버십</div></div>
     ${db.members.some(m=>m.demo)?`<button class="btn danger" onclick="clearDemo()">예시 회원(김민수) 삭제</button>`:''}`;
 }
 async function backup(){
