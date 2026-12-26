@@ -133,6 +133,17 @@
   .prev{background:var(--card2); border-radius:10px; padding:9px 12px; font-size:13px; margin:9px 0}
   .prev b{font-weight:600}
   .exhead{display:flex; justify-content:space-between; align-items:center; cursor:pointer; gap:8px}
+  /* 운동 순서 바꾸기 (12-26 송현준 선생님 요청) — 손잡이를 잡을 때만 움직인다. 화면을 내리는 손가락과 안 섞이게 touch-action 은 손잡이에만 */
+  .exhead>span:first-of-type{flex:1 0 auto; max-width:62%; word-break:keep-all}
+  .exhead>.grip~.peek{margin-left:auto; flex:0 1 auto; min-width:0; white-space:normal; word-break:keep-all; text-align:right; line-height:1.45}
+  .grip{flex-shrink:0; width:44px; height:44px; margin:-10px -4px -10px -12px; border:0; background:none; color:var(--sub); cursor:grab; touch-action:none; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; display:grid; place-items:center}
+  .grip svg{width:20px; height:20px; pointer-events:none}
+  .grip:focus-visible{outline:2px solid var(--blue); border-radius:10px}
+  .exmv.drag{position:relative; z-index:20; box-shadow:0 14px 34px rgba(0,0,0,.55); border-color:var(--blue)!important; cursor:grabbing}
+  body.dragging .exmv>:not(.exhead){display:none}      /* 펼친 운동은 끄는 동안만 접는다 — 긴 칸을 넘느라 멀리 끌지 않게 */
+  body.dragging{-webkit-user-select:none; user-select:none} body.dragging .exmv:not(.drag){transition:transform .16s}
+  .ordrow{display:flex; align-items:center; gap:8px; margin-top:9px} .ordrow .ichip{min-width:52px; min-height:40px; font-size:15px} .ordrow .ichip[disabled]{opacity:.3}
+  @media (prefers-reduced-motion:reduce){ body.dragging .exmv:not(.drag){transition:none} }
   .exhead .peek{font-size:12px; color:var(--sub); font-family:'IBM Plex Mono',monospace; white-space:nowrap}
   .exhead .peek.done{color:var(--good); font-family:inherit}
   .tl{border-left:2px solid var(--line); padding-left:12px; margin-top:8px}
@@ -1863,7 +1874,7 @@ function startSession(memberId, ahead){
   const adds=((m.dayAdds||{})[go1.day]||[]).filter(id=>!day.items.includes(id)&&exOf(id));
   addDraft({memberId, dayIdx:go1.day, lap:go1.lap, cond:'', progId:m.programId,
     ...(ahead&&pr.ahead? {swapFrom:{day:pr.nextDay, lap:pr.lap}} : pr.swapped? {swapBack:true} : {}),
-    entries: [...day.items, ...adds].map(exId=>{
+    entries: dayOrdOf(m, go1.day, [...day.items, ...adds]).map(exId=>{
       const mode=exMode(exId);
       return {exId, mode, sets: mode==='chk'? []:[newSet(mode)], chk:false, issues:[], memo:'', open:false};
     })});
@@ -1877,7 +1888,7 @@ function newDraftFor(m, ahead){
     const day=pr.p.days[go1.day-1]||{items:[]};
     const adds=((m.dayAdds||{})[go1.day]||[]).filter(id=>!day.items.includes(id)&&exOf(id));
     return addDraft({memberId:m.id, dayIdx:go1.day, lap:go1.lap, cond:'', progId:m.programId,
-      ...(ahead&&pr.ahead? {swapFrom:{day:pr.nextDay, lap:pr.lap}} : pr.swapped? {swapBack:true} : {}), entries:[...day.items, ...adds].map(mk)}); }
+      ...(ahead&&pr.ahead? {swapFrom:{day:pr.nextDay, lap:pr.lap}} : pr.swapped? {swapBack:true} : {}), entries:dayOrdOf(m, go1.day, [...day.items, ...adds]).map(mk)}); }
   const ref=autoRef(m,0);
   if(ref) return addDraft({memberId:m.id, dayIdx:0, lap:0, cond:'', progId:null, refLogId:ref.id, refDate:ref.date,
     entries:[...new Set((ref.entries||[]).map(e=>e.exId))].filter(id=>exOf(id)).map(mk)});
@@ -2003,8 +2014,8 @@ function entryParts(en,i,forceOpen){
         ${isAdd&&!draft.editLogId?`<button class="btn subtle" style="margin-top:6px" onclick="removeFromDay(${i})">－ 이 회차에서 빼기 (다음 바퀴부터 제외)</button>`:''}`;
     }
     const isAddH=((m.dayAdds||{})[draft.dayIdx]||[]).includes(en.exId);
-    return {peek, body, done, card:`<div class="card" ${en.open?'style="border-color:var(--blue)"':''}>
-      <div class="exhead" onclick="togOpen(${i})"><span><b>${esc(exName(en.exId))}</b>${isAddH?' <span class="pill">퍼스널</span>':''}</span>${peek}</div>${body}</div>`};
+    return {peek, body, done, card:`<div class="card exmv" data-ex="${en.exId}" ${en.open?'style="border-color:var(--blue)"':''}>
+      <div class="exhead" onclick="togOpen(${i})">${gripHtml(en.exId)}<span><b>${esc(exName(en.exId))}</b>${isAddH?' <span class="pill">퍼스널</span>':''}</span>${peek}</div>${body}${en.open?ordRow(en.exId):''}</div>`};
 }
 /* ── 화면 정리(11-13 대표님: 기능이 늘어 화면이 어지럽다) — UI2 가 true 면 묶음 배치로 그린다 ──
    수업 화면 아래의 사진·메모·회원 한마디·숙제 칸 넷을 「수업 마무리」 한 칸으로. 한 줄씩만 보이고 누른 줄만 펼쳐진다.
@@ -2163,6 +2174,66 @@ function chartCard(m){   /* 회원 화면에 붙는 입구 — 채운 칸 수와
     <div class="row"><b>📋 회원 차트</b><span class="muted" style="font-size:12.5px">${n?`${n}칸 적음 · 특이사항 모아 보기 ›`:'운동 경험 · 상담 정보 적기 ›'}</span></div>
     ${pv?`<div style="font-size:13px; margin-top:4px">${pv}</div>`:''}</button>`;
 }
+/* ── 운동 순서 바꾸기 (12-26) — 손잡이 끌기 + ↑↓. 기록(draft.entries)을 통째로 옮기므로 적어 둔 숫자·메모가 운동을 따라간다.
+   기본은 오늘 수업만. 「다음에도 이 순서로」를 누르면 그 회원·그 회차에만 m.dayOrd[회차]=[운동 id] 로 남는다(프로그램 원본·다른 회원은 그대로) ── */
+const GRIP_SVG='<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3.5 6h13M3.5 10h13M3.5 14h13"/></svg>';
+function gripHtml(exId){ return `<button type="button" class="grip" aria-label="${esc(exName(exId))} 순서 옮기기 — 끌거나 위아래 화살표" onclick="event.stopPropagation()" onpointerdown="gripDown(event,this)" onkeydown="gripKey(event,'${exId}')">${GRIP_SVG}</button>`; }
+function ordIds(){ const ids=[]; pairDrafts(draft).forEach(d=>d.entries.forEach(en=>{ if(!en.skip&&!ids.includes(en.exId)) ids.push(en.exId); })); return ids; }
+function ordRow(exId){ const ids=ordIds(), k=ids.indexOf(exId); if(ids.length<2) return '';
+  return `<div class="ordrow"><span class="muted" style="flex:1">순서 ${k+1} / ${ids.length}</span><button class="ichip" aria-label="위로" ${k>0?'':'disabled'} onclick="ordStep('${exId}',-1)">↑</button><button class="ichip" aria-label="아래로" ${k<ids.length-1?'':'disabled'} onclick="ordStep('${exId}',1)">↓</button></div>`; }
+function ordSort(list, ids, key){ const r=x=>{ const k=ids.indexOf(key(x)); return k<0?ids.length:k; }; return list.map((x,i)=>[x,i]).sort((a,b)=>r(a[0])-r(b[0])||a[1]-b[1]).map(x=>x[0]); }
+function ordApply(ids){
+  if(ids.join()===ordIds().join()) return false;
+  pairDrafts(draft).forEach(d=>{ if(!d.ordWas) d.ordWas=d.entries.map(e=>e.exId); delete d.ordKept; d.entries=ordSort(d.entries, ids, e=>e.exId); d.at=Date.now(); });
+  save(); return true;
+}
+function ordStep(exId,dir){ const ids=ordIds(), k=ids.indexOf(exId), j=k+dir; if(k<0||j<0||j>=ids.length) return; [ids[k],ids[j]]=[ids[j],ids[k]]; if(ordApply(ids)) render(); }
+function gripKey(e,exId){ const dir=e.key==='ArrowUp'?-1:e.key==='ArrowDown'?1:0; if(!dir) return; e.preventDefault(); ordStep(exId,dir); const g=document.querySelector(`.exmv[data-ex="${exId}"] .grip`); if(g) g.focus(); }
+function ordUndo(){ pairDrafts(draft).forEach(d=>{ if(d.ordWas) d.entries=ordSort(d.entries, d.ordWas, e=>e.exId); delete d.ordWas; delete d.ordKept; }); dsave(); render(); }
+function ordKeep(){
+  pairDrafts(draft).forEach(d=>{ const m=db.members.find(x=>x.id===d.memberId); if(!m||!d.dayIdx) return;
+    m.dayOrd=m.dayOrd||{}; m.dayOrd[d.dayIdx]=d.entries.map(e=>e.exId); d.ordKept=true; });
+  dsave(); render(); toast('기억했어요 — 다음에 이 회차를 할 때도 이 순서로 나옵니다');
+}
+function dayOrdOf(m, dayIdx, ids){ const o=(m.dayOrd||{})[dayIdx]; return Array.isArray(o)&&o.length? ordSort(ids, o, x=>x) : ids; }
+function ordBar(){
+  if(!draft||!draft.ordWas) return '';
+  if(draft.ordKept) return `<div class="card" style="padding:9px 13px"><span class="muted">✓ 다음에도 이 순서로 나옵니다</span></div>`;
+  const can=!draft.editLogId&&draft.dayIdx;
+  return `<div class="card" style="padding:10px 13px"><span class="muted">${draft.editLogId?'이 기록의 순서를 바꿨어요':'오늘 수업에만 순서를 바꿨어요'}</span>
+    <div class="grid2" style="margin-top:6px">${can?'<button class="btn subtle" style="margin:0" onclick="ordKeep()">다음에도 이 순서로</button>':''}<button class="btn subtle" style="margin:0" onclick="ordUndo()">되돌리기</button></div></div>`;
+}
+/* 끌기 — 잡은 카드는 DOM 에서 그대로 두고 옆 카드만 위아래로 옮긴다(잡은 카드를 떼었다 붙이면 손가락 추적이 끊긴다) */
+let _grip=null;
+function gripDown(e,btn){
+  if(_grip||(e.pointerType==='mouse'&&e.button!==0)) return;
+  const card=btn.closest('.exmv'); if(!card||document.querySelectorAll('.exmv').length<2) return;
+  e.preventDefault(); if(document.activeElement&&document.activeElement.blur) document.activeElement.blur();
+  _grip={id:e.pointerId, card, y:e.clientY, y0:e.clientY, off:e.clientY-card.getBoundingClientRect().top, raf:0, on:false};
+  window.addEventListener('pointermove',gripMove,{passive:false}); window.addEventListener('pointerup',gripUp); window.addEventListener('pointercancel',gripCancel);
+}
+function gripMove(e){ const g=_grip; if(!g||e.pointerId!==g.id) return; e.preventDefault(); g.y=e.clientY;
+  if(!g.on){ if(Math.abs(g.y-g.y0)<4) return; g.on=true; g.card.classList.add('drag'); document.body.classList.add('dragging'); window.scrollBy(0, g.card.getBoundingClientRect().top-(g.y0-g.off)); g.raf=requestAnimationFrame(gripTick); } }
+function gripNear(card,dir){ let n=card; do{ n=dir<0?n.previousElementSibling:n.nextElementSibling; }while(n&&!n.classList.contains('exmv')); return n; }
+function gripPlace(g){ g.card.style.transform=''; const r=g.card.getBoundingClientRect(); g.card.style.transform=`translateY(${g.y-g.off-r.top}px)`; }
+function gripTick(){
+  const g=_grip; if(!g||!g.on) return;
+  if(!g.card.isConnected){ gripEnd(); return; }                  /* 끄는 사이 화면이 새로 그려졌으면 그만둔다 */
+  const edge=90; if(g.y<edge) window.scrollBy(0,-Math.ceil((edge-g.y)/7)); else if(g.y>innerHeight-edge) window.scrollBy(0,Math.ceil((g.y-innerHeight+edge)/7));
+  for(let i=0;i<30;i++){
+    const p=gripNear(g.card,-1), n=gripNear(g.card,1);
+    if(p){ const r=p.getBoundingClientRect(); if(g.y<r.top+Math.min(r.height/2,60)){ g.card.after(p); continue; } }
+    if(n){ const r=n.getBoundingClientRect(); if(g.y>r.bottom-Math.min(r.height/2,60)){ g.card.before(n); continue; } }
+    break;
+  }
+  gripPlace(g); g.raf=requestAnimationFrame(gripTick);
+}
+function gripEnd(){ const g=_grip; _grip=null; if(!g) return null; cancelAnimationFrame(g.raf); g.card.classList.remove('drag'); g.card.style.transform=''; document.body.classList.remove('dragging');
+  window.removeEventListener('pointermove',gripMove); window.removeEventListener('pointerup',gripUp); window.removeEventListener('pointercancel',gripCancel); return g; }
+function gripUp(e){ if(!_grip||e.pointerId!==_grip.id) return; const g=gripEnd(); if(!g.on||!g.card.isConnected) return;
+  const ids=[...document.querySelectorAll('.exmv')].map(x=>x.dataset.ex); const top=g.y-g.off; if(ordApply(ids)&&navigator.vibrate) navigator.vibrate(12); render();
+  const c=document.querySelector(`.exmv[data-ex="${g.card.dataset.ex}"]`); if(c) window.scrollBy(0, c.getBoundingClientRect().top-Math.max(70,Math.min(top,innerHeight-160))); }
+function gripCancel(e){ if(!_grip||e.pointerId!==_grip.id) return; const g=gripEnd(); if(g.on) render(); }
 /* 2대1 수업 화면 — 운동 카드 하나에 사람별 칸 두 개. 기록은 회원마다 따로 저장된다 */
 function vPairSession(){
   const P=pairDrafts(draft), M=P.map(d=>db.members.find(x=>x.id===d.memberId));
@@ -2185,8 +2256,8 @@ function vPairSession(){
       let parts; try{ parts=withDraft(P[k], ()=>entryParts(en, idx[k], true)); } finally{ _phSkipEx=false; }
       return `<div class="${cls}"><div class="pp-h"><b>${esc(M[k].name)}</b>${ens[o]?`<button class="ichip on-imp" onclick="useDraft('${P[k].id}'); pairCopy('${exId}')">⇆ ${esc(M[o].name)}와 같게</button>`:''}</div>${hook(P[k], parts.body)}</div>`;
     }).join('');
-    return `<div class="card" ${open?'style="border-color:var(--blue)"':''}>
-      <div class="exhead" onclick="pairTog('${exId}')"><span><b>${esc(exName(exId))}</b></span><span class="peek">${marks}</span></div>${body}</div>`;
+    return `<div class="card exmv" data-ex="${exId}" ${open?'style="border-color:var(--blue)"':''}>
+      <div class="exhead" onclick="pairTog('${exId}')">${gripHtml(exId)}<span><b>${esc(exName(exId))}</b></span><span class="peek">${marks}</span></div>${body}${open?ordRow(exId):''}</div>`;
   }).join('');
   const skipHtml=P.map((d,k)=>{ const sk=d.entries.map((en,i)=>en.skip?i:-1).filter(i=>i>=0); if(!sk.length) return '';
     return `<div class="card" style="padding:9px 13px"><span class="muted">${esc(M[k].name)} — 오늘 안 한 운동 ${sk.length}개 · 기록에 남지 않아요</span>
@@ -2203,7 +2274,7 @@ function vPairSession(){
       <input type="date" style="flex:1; width:auto" value="${P[0].date||today()}" max="${today()}" onchange="setSessDate(this.value)"></div>
     ${lastHtml}
     ${P.map((d,k)=>`<input class="cond" type="text" placeholder="🩺 ${esc(M[k].name)} 오늘 컨디션" value="${esc(d.cond)}" onchange="useDraft('${d.id}'); draft.cond=this.value; dsave()">`).join('')}
-    ${cards||'<div class="empty">운동이 없습니다 — 아래 「운동 추가」로 넣어 주세요</div>'}
+    ${ordBar()}${cards||'<div class="empty">운동이 없습니다 — 아래 「운동 추가」로 넣어 주세요</div>'}
     ${skipHtml}
     ${UI2? pairFin(P, M) : `${phCard('d:'+P[0].id)}
     <div class="card"><b>🗒 수업 메모</b> <span class="muted" style="font-size:12.5px">(선생님만 보기 · 카톡에 안 나가요)</span>
@@ -2246,7 +2317,7 @@ function vSession(){
     ${!editing&&(l=>l&&(l.note||'').trim()?`<div class="card" style="padding:9px 13px"><b>🗒 지난 수업 메모</b> <span class="muted">${fmtD(l.date)}</span><div style="margin-top:2px; white-space:pre-line; font-size:13.5px">${esc(l.note)}</div></div>`:'')(lastLogOf(draft.memberId))}
     ${!editing&&(hw=>hw?`<div class="card" style="border-color:var(--good); padding:9px 13px"><b>📝 지난 숙제</b> <span class="muted">${fmtD(hw.date)}</span><div style="margin-top:2px">${esc(hw.homework)}</div>${hwDoneHtml(draft.memberId, hw)||'<div class="muted" style="font-size:12.5px; margin-top:2px">하셨어요? 확인하고 칭찬 한마디</div>'}</div>`:'')(lastHomework(draft.memberId))}
     <input class="cond" type="text" placeholder="🩺 오늘 컨디션 (예: 허리 불편감 · 수면 부족)" value="${esc(draft.cond)}" onchange="draft.cond=this.value; dsave()">
-    ${cards}
+    ${ordBar()}${cards}
     ${skipHtml}
     ${UI2? sessFin(live) : `${phCard('d:'+draft.id)}
     <div class="card"><b>🗒 수업 메모</b> <span class="muted" style="font-size:12.5px">(선생님만 보기 · 카톡에 안 나가요)</span>
@@ -2426,7 +2497,7 @@ function printSheet(memberId, refLogId){
   else{
     const day=pr.p.days[dayIdx-1]||{items:[]};
     const adds=((m.dayAdds||{})[dayIdx]||[]).filter(id=>!day.items.includes(id)&&exOf(id));
-    items=[...day.items,...adds];
+    items=dayOrdOf(m, dayIdx, [...day.items,...adds]);
   }
   const ctx={memberId, dayIdx, lap:pr?pr.lap:0, progId:m.programId, refLogId:ref?ref.id:null};
   if(!items.length){ toast('이 회차에 운동이 없습니다'); return; }
@@ -2762,7 +2833,7 @@ function nextCells(m, startRefId, max){ const N=max||8;
       const [d, lap]=seq[i];
       const day=pr.p.days[d-1]||{items:[]};
       const adds=((m.dayAdds||{})[d]||[]).filter(id=>!day.items.includes(id)&&exOf(id));
-      cells.push({label:d+'회차', items:[...day.items,...adds], ctx:{memberId, dayIdx:d, lap, progId:m.programId}});
+      cells.push({label:d+'회차', items:dayOrdOf(m, d, [...day.items,...adds]), ctx:{memberId, dayIdx:d, lap, progId:m.programId}});
     }
   } else {
     const lim=Math.min(N, cycleOf(m)); /* 한 바퀴를 넘기면 같은 기준이 되풀이되므로 거기서 멈춘다 */
@@ -3955,7 +4026,7 @@ function createProgram(){
   pdraft=null; db.progDraft=null;
   if(fm && !fm.programId){
     const s=st<=np.total? st : 1;
-    fm.programId=np.id; fm.sessionsDone=s-1; fm.dayAdds={}; delete fm.swap;
+    fm.programId=np.id; fm.sessionsDone=s-1; fm.dayAdds={}; delete fm.dayOrd; delete fm.swap;
     save(); go({name:'member', id:fm.id}); toast(`${fm.name} 회원에게 배정했습니다 — ${s}회차부터${st>np.total?` (시작 회차 ${st}가 ${np.total}회보다 커서 1회차로)`:''}`);
     return;
   }
@@ -4135,7 +4206,7 @@ function applyProgChange(memberId, progId){
   if(st<1||st>p.total){ toast(`${p.name}은 ${p.total}회까지라 1~${p.total} 사이로 넣어 주세요`); return; }
   closeModal();
   ask(`${p.name} (${p.total}회)으로 ${m.programId?'변경':'배정'}할까요?\n${st}회차부터 시작합니다`, m.programId?'변경':'배정', ()=>{
-    m.programId=progId; m.sessionsDone=st-1; m.dayAdds={}; delete m.swap;
+    m.programId=progId; m.sessionsDone=st-1; m.dayAdds={}; delete m.dayOrd; delete m.swap;
     save(); render(); toast(`완료 — ${st}회차부터 시작합니다`); });
 }
 
@@ -4962,9 +5033,9 @@ function mkSave(){
   const p={id:uid(), name:mk.name.trim(), goal:mk.goal, total:days.length, days, builtin:false};
   const move= mk.move && mk.b===L.length-1;
   if(move){
-    p.madeFrom={memberId:m.id, logIds:sel.map(l=>l.id), prev:{programId:m.programId||null, sessionsDone:m.sessionsDone||0, dayAdds:m.dayAdds||{}, swap:m.swap||null, cycle:m.cycle||null}};
+    p.madeFrom={memberId:m.id, logIds:sel.map(l=>l.id), prev:{programId:m.programId||null, sessionsDone:m.sessionsDone||0, dayAdds:m.dayAdds||{}, dayOrd:m.dayOrd||null, swap:m.swap||null, cycle:m.cycle||null}};
     sel.forEach((l,i)=>{ if(!l.orig) l.orig={dayIdx:l.dayIdx, lap:l.lap, progId:l.progId}; l.dayIdx=i+1; l.lap=1; l.progId=p.id; });
-    m.programId=p.id; m.sessionsDone=sel.length; m.dayAdds={}; delete m.swap;
+    m.programId=p.id; m.sessionsDone=sel.length; m.dayAdds={}; delete m.dayOrd; delete m.swap;
   }
   db.programs.push(p); save(); mk=null;
   go(move? {name:'member', id:m.id} : {name:'progDetail', id:p.id});
@@ -4975,7 +5046,7 @@ function undoMkProg(pid){
   const f=p.madeFrom, m=db.members.find(x=>x.id===f.memberId);
   ask('이 프로그램을 만들기 전으로 되돌릴까요?\n수업 기록의 회차 꼬리표와 회원의 원래 프로그램·진도가 돌아가고, 이 프로그램은 지워집니다.', '되돌리기', ()=>{
     db.logs.forEach(l=>{ if(f.logIds.includes(l.id)&&l.orig){ l.dayIdx=l.orig.dayIdx; l.lap=l.orig.lap; l.progId=l.orig.progId; delete l.orig; } });
-    if(m&&m.programId===p.id){ m.programId=f.prev.programId; m.sessionsDone=f.prev.sessionsDone; m.dayAdds=f.prev.dayAdds||{}; if(f.prev.swap) m.swap=f.prev.swap; else delete m.swap; if(f.prev.cycle) m.cycle=f.prev.cycle; }
+    if(m&&m.programId===p.id){ m.programId=f.prev.programId; m.sessionsDone=f.prev.sessionsDone; m.dayAdds=f.prev.dayAdds||{}; if(f.prev.dayOrd) m.dayOrd=f.prev.dayOrd; else delete m.dayOrd; if(f.prev.swap) m.swap=f.prev.swap; else delete m.swap; if(f.prev.cycle) m.cycle=f.prev.cycle; }
     if(db.members.some(x=>x.programId===p.id)){ delete p.madeFrom; toast('기록은 되돌렸어요 — 다른 회원이 쓰고 있어 프로그램은 남겨 둡니다'); }
     else { db.programs=db.programs.filter(x=>x.id!==p.id); toast('만들기 전으로 되돌렸어요'); }
     save(); go(m?{name:'member', id:m.id}:{name:'programs'});
