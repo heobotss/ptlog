@@ -5566,22 +5566,22 @@ function vReviews(){
   if(!_rv.on) return vHome();
   const rows=_rv.rows||[], st=rvPushState();
   const card=r=>`<div class="card" style="${r.urgent?'border-color:var(--warn)':''}">
-    <div class="row"><span class="num" style="color:var(--warn)">${rvStars(r.stars)}</span><span class="muted num">${r.written?fullD(r.written):''}</span></div>
+    <div class="row"><span class="num" style="color:var(--warn)">${rvStars(r.stars)}</span><span class="muted num">${r.written?fullD(r.written)+' 작성':''}</span></div>
     <div style="font-size:14px; margin:6px 0">${esc(r.excerpt||'(본문 없음)')}${(r.excerpt||'').length>=80?'…':''}</div>
-    <div class="muted" style="font-size:12.5px">${r.days===null?'':r.days===0?'오늘 올라옴':`<b style="color:${r.days>2?'var(--warn)':'var(--ink)'}">${r.days}일째</b> 답글 없음`}${r.urgent?' · <span style="color:var(--warn)">급함</span>':''}
+    <div class="muted" style="font-size:12.5px">${r.days===null?'':r.days===0?'오늘 올라옴':`<b style="color:${r.days>2?'var(--warn)':'var(--ink)'}">${r.days}일째</b> 답글 없음`}${r.visited?` · 방문한 날 ${fullD(r.visited)}`:''}${r.urgent?' · <span style="color:var(--warn)">급함</span>':''}
       ${_rv.admin&&!r.mine?(r.trainer==='담당 미정'?' · <b>담당 미정</b>':` · 담당 <b>${esc(r.trainer)}</b>${r.unlinked?' (계정 안 이어짐)':''}`):''}</div></div>`;
   const who=n=>n&&n!=='담당 미정'? n : '○○○';
   const guide=`<div class="card" style="background:var(--card2)"><b>답글 다는 법</b>
     <div style="font-size:13.5px; line-height:1.75; margin-top:6px">센터 PC에서 <b>스마트플레이스 → 리뷰</b>를 열고 답글을 달아 주세요.<br>
     첫 줄은 <b>「${esc(who(_rv.name))} 트레이너입니다」</b>로 시작해 주세요.<br><span class="muted">답글이 달리면 다음 날 아침 목록에서 저절로 빠집니다.</span></div></div>`;
-  const push= st==='on'? `<div class="muted" style="font-size:13px">🔔 이 폰에서 알림을 받고 있어요 — 새 리뷰가 생긴 날 아침, 3일 넘게 답글이 없으면 한 번 더.</div>
+  const push= st==='on'? `<div class="muted" style="font-size:13px">🔔 이 폰에서 알림을 받고 있어요 — 답글 안 단 리뷰가 있으면 답글 달 때까지 매일 아침 알려 드려요.</div>
       <button class="btn subtle" style="margin-top:8px" onclick="rvPushOff()">이 폰 알림 끄기</button>`
     : st==='home'? `<div style="font-size:13.5px; line-height:1.75">아이폰은 <b>홈 화면에 추가한 수업일지</b>에서만 알림을 받을 수 있어요.<br>
       1. 사파리 아래 <b>공유 버튼(□↑)</b> → <b>「홈 화면에 추가」</b><br>2. 홈 화면에 생긴 <b>수업일지</b>를 열고 로그인<br>3. 설정 → 「리뷰 알림」에서 <b>🔔 알림 받기</b></div>`
     : st==='denied'? `<div style="font-size:13.5px; line-height:1.75">이 폰에서 알림이 <b>막혀</b> 있어요. 휴대폰 설정 → 알림(또는 브라우저 사이트 설정)에서 수업일지(app.heobotss.com) 알림을 허용한 뒤 다시 눌러 주세요.</div>
       <button class="btn" style="margin-top:8px" onclick="rvPushOn()">🔔 알림 받기</button>`
     : st==='none'? `<div class="muted" style="font-size:13px">이 브라우저는 알림을 못 받아요. 안드로이드는 크롬, 아이폰은 홈 화면에 추가한 수업일지에서 열어 주세요.</div>`
-    : `<div class="muted" style="font-size:13px">새 리뷰가 생긴 날 아침에 한 번, 3일 넘게 답글이 없으면 한 번 더 알려 드려요.</div>
+    : `<div class="muted" style="font-size:13px">답글 안 단 리뷰가 있으면 답글 달 때까지 매일 아침 알려 드려요.</div>
       <button class="btn" style="margin-top:8px" onclick="rvPushOn()">🔔 이 폰에서 알림 받기</button>`;
   return `<div class="top"><button class="back" onclick="go({name:'home'})">←</button><h1>⭐ 답글 안 단 리뷰</h1>
       <button class="back" onclick="rvLoad(); toast('새로고침')">↺</button></div>
